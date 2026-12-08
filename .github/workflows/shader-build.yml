@@ -1,4 +1,4 @@
-name: Build EasyXnb 2.6
+name: Build Constellation Shockwave Shader
 
 on:
   workflow_dispatch:
@@ -82,53 +82,91 @@ jobs:
 
           foreach ($file in $required) {
             if (-not (Test-Path (Join-Path $dir $file))) {
-              throw "Missing XNA dependency: $file"
+              throw "Missing dependency: $file"
             }
           }
 
-      - name: Diagnose XNA Dependencies
+      - name: Compile Constellation Shader
         shell: pwsh
         run: |
           $dir = ".\EasyXnb\output"
 
-          Write-Host "Checking compiler files..."
+          $source = ".\Constellationshockwave.fx"
 
-          Get-ChildItem $dir -Filter "*.dll" |
-            Select-Object Name, Length |
-            Format-Table -AutoSize
-
-          Write-Host "Checking XNA assemblies..."
-
-          $assemblies = @(
-            "Microsoft.Xna.Framework.dll",
-            "Microsoft.Xna.Framework.Game.dll",
-            "Microsoft.Xna.Framework.Graphics.dll",
-            "Microsoft.Xna.Framework.Content.Pipeline.dll",
-            "Microsoft.Xna.Framework.Content.Pipeline.EffectImporter.dll"
-          )
-
-          foreach ($assembly in $assemblies) {
-            $path = Join-Path $dir $assembly
-
-            if (Test-Path $path) {
-              Write-Host "FOUND: $assembly"
-            }
-            else {
-              Write-Host "MISSING: $assembly"
-            }
+          if (-not (Test-Path $source)) {
+            throw "Constellationshockwave.fx was not found."
           }
 
-          Write-Host "Checking Windows architecture..."
+          Copy-Item $source $dir -Force
 
-          Get-CimInstance Win32_OperatingSystem |
-            Select-Object OSArchitecture
+          $configPath = Join-Path $dir "EasyXnb.exe.config"
 
-          Write-Host "Checking compiler configuration..."
+          if (-not (Test-Path $configPath)) {
+            throw "EasyXnb.exe.config was not found."
+          }
 
-          Get-Content (Join-Path $dir "EasyXnb.exe.config")
+          [xml]$config = Get-Content $configPath
+
+          $settings = @{
+            "CloseImmediately" = "true"
+            "WaitForInputOnError" = "false"
+            "TargetProfile" = "Reach"
+            "OutputDirectory" = "default"
+            "OutputEffectBytecode" = "false"
+            "EffectExtension" = ".xnb"
+            "RebuildAll" = "true"
+          }
+
+          foreach ($key in $settings.Keys) {
+            $node = $config.SelectSingleNode("//appSettings/add[@key='$key']")
+
+            if ($null -eq $node) {
+              throw "Missing configuration setting: $key"
+            }
+
+            $node.SetAttribute("value", $settings[$key])
+          }
+
+          $config.Save($configPath)
+
+          Push-Location $dir
+
+          try {
+            & ".\EasyXnb.exe"
+
+            $exitCode = $LASTEXITCODE
+
+            if ($exitCode -ne 0) {
+              throw "EasyXnb exited with code $exitCode"
+            }
+          }
+          finally {
+            Pop-Location
+          }
+
+          $shader = Get-ChildItem $dir -Filter "Constellationshockwave.xnb" -Recurse |
+            Select-Object -First 1
+
+          if ($null -eq $shader) {
+            Write-Host "Compiler output:"
+            Get-ChildItem $dir -Recurse | Select-Object FullName
+            throw "Shader compilation did not produce an XNB file."
+          }
+
+          New-Item -ItemType Directory -Force ".\shader-output" | Out-Null
+
+          Copy-Item $shader.FullName ".\shader-output\Constellationshockwave.xnb"
+
+          Write-Host "SHADER COMPILED SUCCESSFULLY!"
+
+      - name: Upload Compiled Shader
+        uses: actions/upload-artifact@v4
+        with:
+          name: Constellation-Shockwave-XNB
+          path: shader-output/Constellationshockwave.xnb
 
       - name: Upload Compiler
         uses: actions/upload-artifact@v4
         with:
-          name: EasyXnb-2.6-Compiler
+          name: EasyXnb-Compiler
           path: EasyXnb/output/
