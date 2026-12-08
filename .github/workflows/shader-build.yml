@@ -26,11 +26,13 @@ jobs:
 
           foreach ($name in $names) {
             $reference = $project.SelectSingleNode("//Reference[@Include='$name']")
+
             if ($null -eq $reference) {
               throw "Missing reference: $name"
             }
 
             $hint = $reference.SelectSingleNode("HintPath")
+
             if ($null -eq $hint) {
               $hint = $project.CreateElement("HintPath")
               $reference.AppendChild($hint) | Out-Null
@@ -40,10 +42,10 @@ jobs:
           }
 
           $project.Save($projectPath)
-          
+
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v3
-        
+
       - name: Build EasyXnb
         shell: pwsh
         run: |
@@ -55,7 +57,9 @@ jobs:
             /p:OutputPath=output\
 
           if (-not (Test-Path ".\EasyXnb\output\EasyXnb.exe")) {
-            throw "EasyXnb.exe was not produced."      
+            throw "EasyXnb.exe was not produced."
+          }
+
       - name: Compile Constellation Shader
         shell: pwsh
         run: |
@@ -65,30 +69,53 @@ jobs:
 
           $configPath = Join-Path $dir "EasyXnb.exe.config"
 
+          if (-not (Test-Path $configPath)) {
+            throw "EasyXnb.exe.config was not found."
+          }
+
           [xml]$config = Get-Content $configPath
 
-          $settings = $config.configuration.appSettings.add
+          $close = $config.SelectSingleNode("//appSettings/add[@key='CloseImmediately']")
+          $wait = $config.SelectSingleNode("//appSettings/add[@key='WaitForInputOnError']")
 
-          ($settings | Where-Object { $_.key -eq "CloseImmediately" }).value = "true"
-          ($settings | Where-Object { $_.key -eq "WaitForInputOnError" }).value = "false"
+          if ($null -eq $close -or $null -eq $wait) {
+            throw "EasyXnb configuration settings were not found."
+          }
+
+          $close.SetAttribute("value", "true")
+          $wait.SetAttribute("value", "false")
 
           $config.Save($configPath)
 
           Push-Location $dir
           try {
-              & ".\EasyXnb.exe"
+            & ".\EasyXnb.exe"
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "EasyXnb exited with an error."
+            }
           }
           finally {
-              Pop-Location
+            Pop-Location
           }
 
-          if (-not (Test-Path "$dir\Constellationshockwave.xnb")) {
-              throw "Shader compilation failed: XNB was not generated."
-          }
-          
+          $shader = Get-ChildItem $dir -Filter "Constellationshockwave.xnb" -Recurse |
+            Select-Object -First 1
+
+          if ($null -eq $shader) {
+            throw "Shader compilation failed: XNB was not generated."
           }
 
-      - name: Upload compiler
+          New-Item -ItemType Directory -Force ".\shader-output" | Out-Null
+          Copy-Item $shader.FullName ".\shader-output\Constellationshockwave.xnb"
+
+      - name: Upload Compiled Shader
+        uses: actions/upload-artifact@v4
+        with:
+          name: Constellation-Shockwave-XNB
+          path: shader-output/Constellationshockwave.xnb
+
+      - name: Upload Compiler
         uses: actions/upload-artifact@v4
         with:
           name: EasyXnb-2.6-Compiler
