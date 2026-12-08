@@ -85,6 +85,20 @@ jobs:
               throw "Missing XNA dependency: $file"
             }
           }
+      - name: Install XNA Framework Runtime
+        shell: pwsh
+        run: |
+          $url = "https://download.microsoft.com/download/5/3/a/53a804c8-ec78-43cd-a0f0-2fb4d45603d3/xnafx40_redist.msi"
+
+          Invoke-WebRequest -Uri $url -OutFile ".\xnafx40_redist.msi"
+
+          $process = Start-Process msiexec.exe `
+            -ArgumentList "/i", ".\xnafx40_redist.msi", "/qn", "/norestart" `
+            -Wait -PassThru
+
+          if ($process.ExitCode -notin @(0, 3010)) {
+            throw "XNA Framework installation failed: $($process.ExitCode)"
+          }
 
       - name: Compile Constellation Shader
         shell: pwsh
