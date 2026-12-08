@@ -85,81 +85,47 @@ jobs:
               throw "Missing XNA dependency: $file"
             }
           }
-      - name: Install XNA Framework Runtime
-        shell: pwsh
-        run: |
-          $url = "https://download.microsoft.com/download/5/3/a/53a804c8-ec78-43cd-a0f0-2fb4d45603d3/xnafx40_redist.msi"
 
-          Invoke-WebRequest -Uri $url -OutFile ".\xnafx40_redist.msi"
-
-          $process = Start-Process msiexec.exe `
-            -ArgumentList "/i", ".\xnafx40_redist.msi", "/qn", "/norestart" `
-            -Wait -PassThru
-
-          if ($process.ExitCode -notin @(0, 3010)) {
-            throw "XNA Framework installation failed: $($process.ExitCode)"
-          }
-
-      - name: Compile Constellation Shader
+      - name: Diagnose XNA Dependencies
         shell: pwsh
         run: |
           $dir = ".\EasyXnb\output"
 
-          if (-not (Test-Path ".\Constellationshockwave.fx")) {
-            throw "Constellationshockwave.fx was not found."
-          }
+          Write-Host "Checking compiler files..."
 
-          Copy-Item ".\Constellationshockwave.fx" $dir -Force
+          Get-ChildItem $dir -Filter "*.dll" |
+            Select-Object Name, Length |
+            Format-Table -AutoSize
 
-          $configPath = Join-Path $dir "EasyXnb.exe.config"
+          Write-Host "Checking XNA assemblies..."
 
-          if (-not (Test-Path $configPath)) {
-            throw "EasyXnb.exe.config was not found."
-          }
+          $assemblies = @(
+            "Microsoft.Xna.Framework.dll",
+            "Microsoft.Xna.Framework.Game.dll",
+            "Microsoft.Xna.Framework.Graphics.dll",
+            "Microsoft.Xna.Framework.Content.Pipeline.dll",
+            "Microsoft.Xna.Framework.Content.Pipeline.EffectImporter.dll"
+          )
 
-          [xml]$config = Get-Content $configPath
+          foreach ($assembly in $assemblies) {
+            $path = Join-Path $dir $assembly
 
-          $close = $config.SelectSingleNode("//appSettings/add[@key='CloseImmediately']")
-          $wait = $config.SelectSingleNode("//appSettings/add[@key='WaitForInputOnError']")
-
-          if ($null -eq $close -or $null -eq $wait) {
-            throw "Required EasyXnb settings were not found."
-          }
-
-          $close.SetAttribute("value", "true")
-          $wait.SetAttribute("value", "false")
-
-          $config.Save($configPath)
-
-          Push-Location $dir
-
-          try {
-            & ".\EasyXnb.exe"
-
-            if ($LASTEXITCODE -ne 0) {
-              throw "EasyXnb compilation failed."
+            if (Test-Path $path) {
+              Write-Host "FOUND: $assembly"
+            }
+            else {
+              Write-Host "MISSING: $assembly"
             }
           }
-          finally {
-            Pop-Location
-          }
 
-          $shader = Get-ChildItem $dir -Filter "Constellationshockwave.xnb" -Recurse |
-            Select-Object -First 1
+          Write-Host "Checking Windows architecture..."
 
-          if ($null -eq $shader) {
-            throw "Constellationshockwave.xnb was not generated."
-          }
+          Get-CimInstance Win32_OperatingSystem |
+            Select-Object OSArchitecture
 
-          New-Item -ItemType Directory -Force ".\shader-output" | Out-Null
+          Write-Host "Checking compiler configuration..."
 
-          Copy-Item $shader.FullName ".\shader-output\Constellationshockwave.xnb"
-
-      - name: Upload Compiled Shader
-        uses: actions/upload-artifact@v4
-        with:
-          name: Constellation-Shockwave-XNB
-          path: shader-output/Constellationshockwave.xnb
+          Get-Content (Join-Path $dir "EasyXnb.exe.config")
 
       - name: Upload Compiler
         uses: actions/upload-artifact@v4
