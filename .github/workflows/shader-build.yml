@@ -8,6 +8,9 @@ jobs:
     runs-on: windows-latest
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download EasyXnb 2.6
         run: |
           git clone --branch 2.6 --depth 1 https://github.com/SuperAndyHero/EasyXnb.git
@@ -65,6 +68,10 @@ jobs:
         run: |
           $dir = ".\EasyXnb\output"
 
+          if (-not (Test-Path ".\Constellationshockwave.fx")) {
+            throw "Constellationshockwave.fx was not found in the repository root."
+          }
+
           Copy-Item ".\Constellationshockwave.fx" $dir -Force
 
           $configPath = Join-Path $dir "EasyXnb.exe.config"
@@ -79,7 +86,7 @@ jobs:
           $wait = $config.SelectSingleNode("//appSettings/add[@key='WaitForInputOnError']")
 
           if ($null -eq $close -or $null -eq $wait) {
-            throw "EasyXnb configuration settings were not found."
+            throw "Required EasyXnb settings were not found."
           }
 
           $close.SetAttribute("value", "true")
@@ -88,11 +95,12 @@ jobs:
           $config.Save($configPath)
 
           Push-Location $dir
+
           try {
             & ".\EasyXnb.exe"
 
             if ($LASTEXITCODE -ne 0) {
-              throw "EasyXnb exited with an error."
+              throw "EasyXnb compilation failed."
             }
           }
           finally {
@@ -103,10 +111,11 @@ jobs:
             Select-Object -First 1
 
           if ($null -eq $shader) {
-            throw "Shader compilation failed: XNB was not generated."
+            throw "Constellationshockwave.xnb was not generated."
           }
 
           New-Item -ItemType Directory -Force ".\shader-output" | Out-Null
+
           Copy-Item $shader.FullName ".\shader-output\Constellationshockwave.xnb"
 
       - name: Upload Compiled Shader
