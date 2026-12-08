@@ -1,0 +1,39 @@
+name: Build Shader Compiler
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Workshop
+        uses: actions/checkout@v4
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Download EasyXnb
+        run: git clone --depth 1 https://github.com/SuperAndyHero/EasyXnb.git
+
+      - name: Build EasyXnb
+        shell: pwsh
+        run: |
+          msbuild .\EasyXnb\EasyXnb.sln /p:Configuration=Release /m
+
+          $exe = Get-ChildItem .\EasyXnb -Filter EasyXnb.exe -Recurse |
+            Select-Object -First 1
+
+          if (-not $exe) {
+            throw "EasyXnb.exe was not found after building."
+          }
+
+          New-Item -ItemType Directory -Force .\output
+          Copy-Item $exe.DirectoryName .\output\EasyXnb -Recurse
+
+      - name: Upload Compiler
+        uses: actions/upload-artifact@v4
+        with:
+          name: EasyXnb-Compiler
+          path: output/EasyXnb/
