@@ -50,6 +50,7 @@ jobs:
           New-Item -ItemType Directory -Force .\EasyXnb\output | Out-Null
 
           msbuild .\EasyXnb\EasyXnb.csproj `
+            -restore `
             /p:Configuration=Release `
             /p:OutputPath=output\
 
