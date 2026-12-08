@@ -63,19 +63,38 @@ jobs:
             throw "EasyXnb.exe was not produced."
           }
 
-      - name: Download XNA Framework Runtime
+      - name: Install XNA Framework Runtime
         shell: pwsh
         run: |
-          $url = "https://www.microsoft.com/en-us/download/details.aspx?id=20914"
+          $url = 'https://' + 'download.microsoft.com/download/5/3/a/' + '53a804c8-ec78-43cd-a0f0-2fb4d45603d3/' + 'xnafx40_redist.msi'
+
           $file = ".\xnafx40_redist.msi"
 
-          Invoke-WebRequest -Uri $url -OutFile ".\xna-download-page.html"
+          Invoke-WebRequest -Uri $url -OutFile $file
 
-          Write-Host "Download page retrieved."
-          Write-Host "We need the actual MSI download URL before installing."
+          $size = (Get-Item $file).Length
 
-          Get-Item ".\xna-download-page.html" |
-            Select-Object Name, Length
+          Write-Host "Downloaded MSI size: $size bytes"
+
+          if ($size -lt 5000000) {
+            throw "Invalid XNA installer download."
+          }
+
+          $bytes = [System.IO.File]::ReadAllBytes($file)
+
+          if ($bytes[0] -ne 0xD0 -or $bytes[1] -ne 0xCF) {
+            throw "Downloaded file does not appear to be an MSI."
+          }
+
+          $process = Start-Process msiexec.exe `
+            -ArgumentList "/i", $file, "/qn", "/norestart" `
+            -Wait -PassThru
+
+          if ($process.ExitCode -notin @(0, 3010)) {
+            throw "XNA installation failed: $($process.ExitCode)"
+          }
+
+          Write-Host "XNA installation completed."
             
       - name: Compile Constellation Shader
         shell: pwsh
