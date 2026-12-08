@@ -1,5 +1,4 @@
-
-name: Build EasyXnb and Diagnose XNA
+name: Build Constellation Shockwave
 
 on:
   workflow_dispatch:
@@ -83,13 +82,11 @@ jobs:
 
           foreach ($file in $required) {
             if (-not (Test-Path (Join-Path $dir $file))) {
-              throw "Missing XNA dependency: $file"
+              throw "Missing dependency: $file"
             }
-
-            Write-Host "FOUND: $file"
           }
 
-      - name: Download XNA Framework Runtime
+      - name: Install XNA Framework Runtime
         shell: pwsh
         run: |
           $url = 'https://' + 'download.microsoft.com/download/5/3/a/' + '53a804c8-ec78-43cd-a0f0-2fb4d45603d3/' + 'xnafx40_redist.msi'
@@ -98,75 +95,92 @@ jobs:
 
           Invoke-WebRequest -Uri $url -OutFile $file
 
-          Write-Host "Downloaded XNA installer:"
-          Get-Item $file |
-            Select-Object Name, Length, Extension |
-            Format-List
-
-          $bytes = [System.IO.File]::ReadAllBytes($file)
-
-          Write-Host "File signature:"
-          [System.BitConverter]::ToString($bytes[0..31])
-
-          $signature = Get-AuthenticodeSignature $file
-
-          Write-Host "Signature status: $($signature.Status)"
-
-          if ($signature.Status -ne "Valid") {
-            throw "XNA installer signature is not valid."
-          }
-
-          $installer = New-Object -ComObject WindowsInstaller.Installer
-
-          try {
-            $database = $installer.OpenDatabase(
-              (Resolve-Path $file).Path,
-              0
-            )
-
-            Write-Host "MSI database opened successfully."
-          }
-          catch {
-            Write-Host "MSI database test failed: $($_.Exception.Message)"
-            throw
-          }
-
-      - name: Install XNA Framework Runtime
-        shell: pwsh
-        run: |
-          $file = (Resolve-Path ".\xnafx40_redist.msi").Path
-          $log = Join-Path $PWD "xna-install.log"
-
-          Write-Host "Starting XNA installation..."
-          Write-Host "MSI: $file"
-
           $process = Start-Process `
             -FilePath "msiexec.exe" `
-            -ArgumentList "/i `"$file`" /qn /norestart /L*V `"$log`"" `
+            -ArgumentList "/i `"$((Resolve-Path $file).Path)`" /qn /norestart" `
             -Wait `
             -PassThru
 
-          $exitCode = $process.ExitCode
-
-          Write-Host "Actual installer exit code: $exitCode"
-
-          if (Test-Path $log) {
-            Write-Host "Installation log:"
-            Get-Content $log -Tail 80
+          if ($process.ExitCode -notin @(0, 3010)) {
+            throw "XNA installation failed: $($process.ExitCode)"
           }
 
-          if ($exitCode -notin @(0, 3010)) {
-            throw "XNA installation failed with exit code: $exitCode"
+          Write-Host "XNA Framework installed successfully!"
+
+      - name: Compile Constellation Shader
+        shell: pwsh
+        run: |
+          $dir = ".\EasyXnb\output"
+          $source = ".\Constellationshockwave.fx"
+
+          if (-not (Test-Path $source)) {
+            throw "Shader source not found."
           }
 
-          Write-Host "XNA installation successful!"
-      - name: Upload XNA Installation Log
-        if: always()
+          Copy-Item $source $dir -Force
+
+          $configPath = Join-Path $dir "EasyXnb.exe.config"
+
+          if (-not (Test-Path $configPath)) {
+            throw "EasyXnb.exe.config not found."
+          }
+
+          [xml]$config = Get-Content $configPath
+
+          $settings = @{
+            "CloseImmediately" = "true"
+            "WaitForInputOnError" = "false"
+            "TargetProfile" = "Reach"
+            "OutputDirectory" = "default"
+            "OutputEffectBytecode" = "false"
+            "EffectExtension" = ".xnb"
+            "RebuildAll" = "true"
+          }
+
+          foreach ($key in $settings.Keys) {
+            $node = $config.SelectSingleNode("//appSettings/add[@key='$key']")
+
+            if ($null -eq $node) {
+              throw "Missing setting: $key"
+            }
+
+            $node.SetAttribute("value", $settings[$key])
+          }
+
+          $config.Save($configPath)
+
+          Push-Location $dir
+
+          try {
+            & ".\EasyXnb.exe"
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "EasyXnb failed with exit code $LASTEXITCODE"
+            }
+          }
+          finally {
+            Pop-Location
+          }
+
+          $shader = Get-ChildItem $dir -Filter "Constellationshockwave.xnb" -Recurse |
+            Select-Object -First 1
+
+          if ($null -eq $shader) {
+            Get-ChildItem $dir -Recurse | Select-Object FullName
+            throw "Constellationshockwave.xnb was not generated."
+          }
+
+          New-Item -ItemType Directory -Force ".\shader-output" | Out-Null
+
+          Copy-Item $shader.FullName ".\shader-output\Constellationshockwave.xnb"
+
+          Write-Host "SHADER COMPILED SUCCESSFULLY!"
+
+      - name: Upload Compiled Shader
         uses: actions/upload-artifact@v4
         with:
-          name: XNA-Installation-Log
-          path: xna-install.log
-          if-no-files-found: warn
+          name: Constellation-Shockwave-XNB
+          path: shader-output/Constellationshockwave.xnb
 
       - name: Upload Compiler
         if: always()
@@ -174,12 +188,4 @@ jobs:
         with:
           name: EasyXnb-Compiler
           path: EasyXnb/output/
-          if-no-files-found: warn
-
-      - name: Upload XNA Installer
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: XNA-Installer-Diagnostic
-          path: xnafx40_redist.msi
           if-no-files-found: warn
