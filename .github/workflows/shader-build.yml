@@ -55,7 +55,37 @@ jobs:
             /p:OutputPath=output\
 
           if (-not (Test-Path ".\EasyXnb\output\EasyXnb.exe")) {
-            throw "EasyXnb.exe was not produced."
+            throw "EasyXnb.exe was not produced."      
+      - name: Compile Constellation Shader
+        shell: pwsh
+        run: |
+          $dir = ".\EasyXnb\output"
+
+          Copy-Item ".\Constellationshockwave.fx" $dir -Force
+
+          $configPath = Join-Path $dir "EasyXnb.exe.config"
+
+          [xml]$config = Get-Content $configPath
+
+          $settings = $config.configuration.appSettings.add
+
+          ($settings | Where-Object { $_.key -eq "CloseImmediately" }).value = "true"
+          ($settings | Where-Object { $_.key -eq "WaitForInputOnError" }).value = "false"
+
+          $config.Save($configPath)
+
+          Push-Location $dir
+          try {
+              & ".\EasyXnb.exe"
+          }
+          finally {
+              Pop-Location
+          }
+
+          if (-not (Test-Path "$dir\Constellationshockwave.xnb")) {
+              throw "Shader compilation failed: XNB was not generated."
+          }
+          
           }
 
       - name: Upload compiler
