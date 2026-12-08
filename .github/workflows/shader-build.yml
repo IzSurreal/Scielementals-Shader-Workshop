@@ -99,31 +99,22 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile $file
 
           Write-Host "Downloaded XNA installer:"
-          Get-Item $file | Select-Object Name, Length, Extension
-
-      - name: Inspect XNA Installer
-        shell: pwsh
-        run: |
-          $file = ".\xnafx40_redist.msi"
-
-          Write-Host "FILE INFORMATION"
-
           Get-Item $file |
             Select-Object Name, Length, Extension |
             Format-List
 
-          Write-Host "FILE SIGNATURE"
-
           $bytes = [System.IO.File]::ReadAllBytes($file)
 
+          Write-Host "File signature:"
           [System.BitConverter]::ToString($bytes[0..31])
 
-          Write-Host "FILE TYPE"
+          $signature = Get-AuthenticodeSignature $file
 
-          Get-AuthenticodeSignature $file |
-            Format-List Status, StatusMessage, SignerCertificate
+          Write-Host "Signature status: $($signature.Status)"
 
-          Write-Host "MSI DATABASE TEST"
+          if ($signature.Status -ne "Valid") {
+            throw "XNA installer signature is not valid."
+          }
 
           $installer = New-Object -ComObject WindowsInstaller.Installer
 
@@ -133,12 +124,45 @@ jobs:
               0
             )
 
-            Write-Host "SUCCESS: Windows Installer opened the database."
+            Write-Host "MSI database opened successfully."
           }
           catch {
-            Write-Host "FAILED: $($_.Exception.Message)"
+            Write-Host "MSI database test failed: $($_.Exception.Message)"
             throw
           }
+
+      - name: Install XNA Framework Runtime
+        shell: pwsh
+        run: |
+          $file = (Resolve-Path ".\xnafx40_redist.msi").Path
+          $log = ".\xna-install.log"
+
+          Write-Host "Installing XNA Framework..."
+
+          & msiexec.exe /i "$file" /qn /norestart /L*V "$log"
+
+          $exitCode = $LASTEXITCODE
+
+          Write-Host "Installer exit code: $exitCode"
+
+          if (Test-Path $log) {
+            Write-Host "Last 80 lines of installation log:"
+            Get-Content $log -Tail 80
+          }
+
+          if ($exitCode -notin @(0, 3010)) {
+            throw "XNA installation failed: $exitCode"
+          }
+
+          Write-Host "XNA Framework installed successfully!"
+
+      - name: Upload XNA Installation Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: XNA-Installation-Log
+          path: xna-install.log
+          if-no-files-found: warn
 
       - name: Upload Compiler
         if: always()
