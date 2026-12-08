@@ -135,27 +135,31 @@ jobs:
         shell: pwsh
         run: |
           $file = (Resolve-Path ".\xnafx40_redist.msi").Path
-          $log = ".\xna-install.log"
+          $log = Join-Path $PWD "xna-install.log"
 
-          Write-Host "Installing XNA Framework..."
+          Write-Host "Starting XNA installation..."
+          Write-Host "MSI: $file"
 
-          & msiexec.exe /i "$file" /qn /norestart /L*V "$log"
+          $process = Start-Process `
+            -FilePath "msiexec.exe" `
+            -ArgumentList "/i `"$file`" /qn /norestart /L*V `"$log`"" `
+            -Wait `
+            -PassThru
 
-          $exitCode = $LASTEXITCODE
+          $exitCode = $process.ExitCode
 
-          Write-Host "Installer exit code: $exitCode"
+          Write-Host "Actual installer exit code: $exitCode"
 
           if (Test-Path $log) {
-            Write-Host "Last 80 lines of installation log:"
+            Write-Host "Installation log:"
             Get-Content $log -Tail 80
           }
 
           if ($exitCode -notin @(0, 3010)) {
-            throw "XNA installation failed: $exitCode"
+            throw "XNA installation failed with exit code: $exitCode"
           }
 
-          Write-Host "XNA Framework installed successfully!"
-
+          Write-Host "XNA installation successful!"
       - name: Upload XNA Installation Log
         if: always()
         uses: actions/upload-artifact@v4
