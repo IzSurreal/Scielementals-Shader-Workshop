@@ -52,7 +52,7 @@ jobs:
       - name: Build EasyXnb
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force .\EasyXnb\output | Out-Null
+          New-Item -ItemType Directory -Force ".\EasyXnb\output" | Out-Null
 
           msbuild .\EasyXnb\EasyXnb.csproj `
             -restore `
@@ -63,13 +63,36 @@ jobs:
             throw "EasyXnb.exe was not produced."
           }
 
+      - name: Copy XNA dependencies
+        shell: pwsh
+        run: |
+          $dir = ".\EasyXnb\output"
+
+          Copy-Item ".\EasyXnb\*.dll" $dir -Force
+
+          $required = @(
+            "Microsoft.Xna.Framework.dll",
+            "Microsoft.Xna.Framework.Game.dll",
+            "Microsoft.Xna.Framework.Graphics.dll",
+            "Microsoft.Xna.Framework.Content.Pipeline.dll",
+            "Microsoft.Xna.Framework.Content.Pipeline.EffectImporter.dll",
+            "Microsoft.Xna.Framework.Content.Pipeline.FBXImporter.dll",
+            "Microsoft.Xna.Framework.Content.Pipeline.TextureImporter.dll"
+          )
+
+          foreach ($file in $required) {
+            if (-not (Test-Path (Join-Path $dir $file))) {
+              throw "Missing XNA dependency: $file"
+            }
+          }
+
       - name: Compile Constellation Shader
         shell: pwsh
         run: |
           $dir = ".\EasyXnb\output"
 
           if (-not (Test-Path ".\Constellationshockwave.fx")) {
-            throw "Constellationshockwave.fx was not found in the repository root."
+            throw "Constellationshockwave.fx was not found."
           }
 
           Copy-Item ".\Constellationshockwave.fx" $dir -Force
