@@ -63,27 +63,27 @@ jobs:
             throw "EasyXnb.exe was not produced."
           }
 
-      - name: Copy XNA dependencies
+      - name: Install XNA Framework Runtime
         shell: pwsh
         run: |
-          $dir = ".\EasyXnb\output"
+          $url = "https://download.microsoft.com/download/a/c/2/ac2c903b-e6e8-42c2-9fd7-bebac362a930/xnafx40_redist.msi"
 
-          Copy-Item ".\EasyXnb\*.dll" $dir -Force
+          $file = ".\xnafx40_redist.msi"
 
-          $required = @(
-            "Microsoft.Xna.Framework.dll",
-            "Microsoft.Xna.Framework.Game.dll",
-            "Microsoft.Xna.Framework.Graphics.dll",
-            "Microsoft.Xna.Framework.Content.Pipeline.dll",
-            "Microsoft.Xna.Framework.Content.Pipeline.EffectImporter.dll",
-            "Microsoft.Xna.Framework.Content.Pipeline.FBXImporter.dll",
-            "Microsoft.Xna.Framework.Content.Pipeline.TextureImporter.dll"
-          )
+          Invoke-WebRequest -Uri $url -OutFile $file
 
-          foreach ($file in $required) {
-            if (-not (Test-Path (Join-Path $dir $file))) {
-              throw "Missing dependency: $file"
-            }
+          $size = (Get-Item $file).Length
+
+          if ($size -lt 1000000) {
+            throw "Downloaded MSI is too small or invalid: $size bytes"
+          }
+
+          $process = Start-Process msiexec.exe `
+            -ArgumentList "/i", $file, "/qn", "/norestart" `
+            -Wait -PassThru
+
+          if ($process.ExitCode -notin @(0, 3010)) {
+            throw "XNA installation failed: $($process.ExitCode)"
           }
 
       - name: Compile Constellation Shader
