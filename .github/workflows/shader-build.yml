@@ -40,7 +40,10 @@ jobs:
           }
 
           $project.Save($projectPath)
-
+          
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v3
+        
       - name: Build EasyXnb
         shell: pwsh
         run: |
